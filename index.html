@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Escáner protegido de asistencia</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background: #f0f0f0; }
+    #login, #scanner, #message { max-width: 400px; margin: auto; background: white; padding: 20px; border-radius: 8px; }
+    #scanner { display: none; }
+    #message { margin-top: 15px; }
+    input { width: 100%; padding: 8px; margin: 8px 0; box-sizing: border-box; }
+    button { padding: 10px; width: 100%; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #0056b3; }
+  </style>
+</head>
+<body>
+
+<div id="login">
+  <h2>Iniciar sesión</h2>
+  <input type="text" id="usuario" placeholder="Usuario" autocomplete="username" />
+  <input type="password" id="clave" placeholder="Contraseña" autocomplete="current-password" />
+  <button onclick="login()">Entrar</button>
+  <div id="login-error" style="color: red; margin-top: 8px;"></div>
+</div>
+
+<div id="scanner">
+  <h2>Escanea el código</h2>
+  <div id="reader" style="width: 320px; height: 240px; border: 1px solid black;"></div>
+  <p>Acerca el código al lector...</p>
+  <button onclick="logout()">Cerrar sesión</button>
+  <div id="message"></div>
+</div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.7/minified/html5-qrcode.min.js"></script>
+
+<script>
+  const usuariosValidos = {
+    "jorge": { clave: "Jorge123", dispositivo: "957565810" },
+    "paul": { clave: "Paul123", dispositivo: "957111222" }
+  };
+
+  let usuarioActual = null;
+  let html5QrcodeScanner;
+
+  function login() {
+    const usuario = document.getElementById("usuario").value.trim().toLowerCase();
+    const clave = document.getElementById("clave").value;
+
+    if (!usuario || !clave) {
+      document.getElementById("login-error").innerText = "Por favor ingresa usuario y clave";
+      return;
+    }
+
+    if (usuariosValidos[usuario] && usuariosValidos[usuario].clave === clave) {
+      usuarioActual = usuario;
+      document.getElementById("login").style.display = "none";
+      document.getElementById("scanner").style.display = "block";
+      document.getElementById("login-error").innerText = "";
+      startScanner();
+    } else {
+      document.getElementById("login-error").innerText = "Usuario o clave incorrectos";
+    }
+  }
+
+  function logout() {
+    if (html5QrcodeScanner) {
+      html5QrcodeScanner.stop().catch(() => {});
+      html5QrcodeScanner.clear();
+      html5QrcodeScanner = null;
+    }
+    usuarioActual = null;
+    document.getElementById("login").style.display = "block";
+    document.getElementById("scanner").style.display = "none";
+    document.getElementById("message").innerText = "";
+    document.getElementById("usuario").value = "";
+    document.getElementById("clave").value = "";
+  }
+
+  function startScanner() {
+    const readerElemId = "reader";
+    html5QrcodeScanner = new Html5Qrcode(readerElemId);
+
+    html5QrcodeScanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: 250 },
+      qrCodeMessage => processQrCode(qrCodeMessage),
+      errorMessage => { /* puedes ignorar errores por frame */ }
+    ).catch(err => {
+      document.getElementById("message").innerText = "Error al acceder a la cámara: " + err;
+    });
+  }
+
+  let lastProcessedCode = null;
+
+  function processQrCode(qrCodeMessage) {
+    if (qrCodeMessage === lastProcessedCode) return;
+    lastProcessedCode = qrCodeMessage;
+
+    try {
+      const url = new URL(qrCodeMessage);
+      const codigo = url.searchParams.get("codigo");
+      if (!codigo) {
+        document.getElementById("message").innerText = "QR no contiene parámetro 'codigo'.";
+        return;
+      }
+
+      enviarDatos(codigo);
+
+    } catch (e) {
+      document.getElementById("message").innerText = "QR inválido: " + e.message;
+    }
+  }
+
+  function enviarDatos(codigo) {
+    const usuario = usuarioActual;
+    const clave = usuariosValidos[usuario].clave;
+    const dispositivo = usuariosValidos[usuario].dispositivo;
+    const fechaHora = new Date().toISOString();
+
+    const urlBase = "https://script.google.com/macros/s/AKfycby6fp_JkyhY9uY30snYViiiRZ7V-mi6bv1w33H3qU53DjhaQStlBS1s35pmgU9lA9Gg/exec";
+    const urlFinal = `${urlBase}?codigo=${encodeURIComponent(codigo)}&usuario=${encodeURIComponent(usuario)}&clave=${encodeURIComponent(clave)}&dispositivo=${encodeURIComponent(dispositivo)}&fechaHora=${encodeURIComponent(fechaHora)}`;
+
+    fetch(urlFinal)
+      .then(response => response.text())
+      .then(data => {
+        document.getElementById("message").innerText = "✅ Asistencia registrada para código: " + codigo;
+        lastProcessedCode = null;
+      })
+      .catch(error => {
+        document.getElementById("message").innerText = "❌ Error al registrar asistencia: " + error;
+        lastProcessedCode = null;
+      });
+  }
+</script>
+
+</body>
+</html>
